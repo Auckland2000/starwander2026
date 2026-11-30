@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星海漫游 (StarWander) - 全球实时位置社交与聊天互动游戏</title>
+  <style>
+    :root {
+      --bg-dark: #090d16;
+      --panel-bg: rgba(16, 24, 40, 0.85);
+      --border-color: rgba(99, 179, 237, 0.25);
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.45);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --success: #34d399;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body { background: var(--bg-dark); color: var(--text-main); height: 100vh; overflow: hidden; display: flex; }
+
+    /* 登录遮罩层 */
+    #auth-overlay {
+      position: fixed; inset: 0; z-index: 1000;
+      background: radial-gradient(circle at center, #131c31 0%, #060911 100%);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .auth-card {
+      width: 400px; max-width: 92vw; padding: 32px; border-radius: 20px;
+      background: var(--panel-bg); border: 1px solid var(--border-color);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6), 0 0 30px rgba(56, 189, 248, 0.15);
+      backdrop-filter: blur(16px);
+    }
+    .auth-card h1 { font-size: 24px; text-align: center; margin-bottom: 6px; color: #fff; }
+    .auth-card p.sub { font-size: 13px; text-align: center; color: var(--text-muted); margin-bottom: 18px; }
+    .net-badge {
+      font-size: 12px; text-align: center; padding: 6px 10px; border-radius: 8px;
+      margin-bottom: 16px; background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(255,255,255,0.08);
+      color: var(--text-muted);
+    }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
+    .form-group input {
+      width: 100%; padding: 10px 14px; border-radius: 10px;
+      background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border-color);
+      color: #fff; font-size: 14px; outline: none; transition: 0.2s;
+    }
+    .form-group input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56,189,248,0.2); }
+    .avatar-picker { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+    .avatar-opt {
+      width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 20px; cursor: pointer; background: rgba(30,41,59,0.8); border: 2px solid transparent; transition: 0.2s;
+    }
+    .avatar-opt.active { border-color: var(--accent); transform: scale(1.1); background: rgba(56,189,248,0.2); }
+    .color-picker { display: flex; gap: 10px; margin-top: 8px; }
+    .color-opt {
+      width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid transparent;
+    }
+    .color-opt.active { border-color: #fff; transform: scale(1.15); }
+    .btn {
+      width: 100%; padding: 11px; border: none; border-radius: 10px; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn-primary { background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; margin-top: 8px; }
+    .btn-primary:hover { filter: brightness(1.1); box-shadow: 0 0 20px var(--accent-glow); }
+    .btn-ghost { background: rgba(255,255,255,0.06); color: var(--text-main); margin-top: 10px; border: 1px solid rgba(255,255,255,0.1); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.12); }
+
+    /* 主游戏界面 */
+    #map-container { flex: 1; position: relative; overflow: hidden; cursor: grab; }
+    #map-container:active { cursor: grabbing; }
+    canvas#world { display: block; width: 100%; height: 100%; }
+
+    /* 顶部悬浮控制栏 */
+    .top-hud {
+      position: absolute; top: 16px; left: 16px; right: 356px;
+      display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+    }
+    .hud-group { display: flex; gap: 10px; pointer-events: auto; flex-wrap: wrap; }
+    .hud-pill {
+      background: var(--panel-bg); border: 1px solid var(--border-color); backdrop-filter: blur(12px);
+      padding: 8px 14px; border-radius: 999px; font-size: 13px; display: flex; align-items: center; gap: 8px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    }
+    .hud-btn { cursor: pointer; color: var(--text-main); transition: 0.2s; user-select: none; }
+    .hud-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--warn); }
+    .status-dot.online { background: var(--success); box-shadow: 0 0 8px var(--success); }
+
+    /* 左下角地标传送 */
+    .landmarks-bar {
+      position: absolute; bottom: 16px; left: 16px;
+      display: flex; gap: 8px; flex-wrap: wrap; max-width: calc(100% - 370px);
+    }
+    .landmark-chip {
+      background: var(--panel-bg); border: 1px solid var(--border-color); backdrop-filter: blur(10px);
+      padding: 6px 12px; border-radius: 12px; font-size: 12px; cursor: pointer; transition: 0.2s;
+    }
+    .landmark-chip:hover { border-color: var(--accent); transform: translateY(-2px); }
+
+    /* 右侧边栏 */
+    .sidebar {
+      width: 340px; background: rgba(11, 17, 30, 0.95); border-left: 1px solid var(--border-color);
+      display: flex; flex-direction: column; z-index: 10;
+    }
+    .sidebar-section { padding: 14px 16px; border-bottom: 1px solid var(--border-color); }
+    .sidebar-title { font-size: 13px; font-weight: 600; color: var(--accent); display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .player-list { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .player-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-radius: 10px; background: rgba(30, 41, 59, 0.5); border: 1px solid transparent;
+    }
+    .player-item.target-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+    .player-info { display: flex; align-items: center; gap: 8px; overflow: hidden; }
+    .player-avatar { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
+    .player-meta { overflow: hidden; }
+    .player-name { font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    .player-loc { font-size: 11px; color: var(--text-muted); }
+    .goto-btn {
+      padding: 5px 10px; border-radius: 8px; border: 1px solid var(--accent); background: rgba(56, 189, 248, 0.15);
+      color: var(--accent); font-size: 11px; cursor: pointer; white-space: nowrap; transition: 0.2s;
+    }
+    .goto-btn:hover { background: var(--accent); color: #090d16; font-weight: 600; }
+
+    /* 聊天区域 */
+    .chat-box { flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 14px 16px; }
+    .chat-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+    .chat-tab {
+      flex: 1; padding: 6px; text-align: center; font-size: 12px; border-radius: 8px; cursor: pointer;
+      background: rgba(30, 41, 59, 0.6); color: var(--text-muted); border: 1px solid transparent;
+    }
+    .chat-tab.active { background: rgba(56, 189, 248, 0.15); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+    .msg { font-size: 13px; line-height: 1.45; background: rgba(30, 41, 59, 0.55); padding: 8px 11px; border-radius: 10px; }
+    .msg.mine { background: rgba(2, 132, 199, 0.25); border: 1px solid rgba(56, 189, 248, 0.3); }
+    .msg.sys { background: transparent; color: var(--text-muted); font-size: 11px; text-align: center; padding: 2px; }
+    .msg-header { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-bottom: 3px; }
+    .quick-emotes { display: flex; gap: 6px; margin: 10px 0 8px; }
+    .emote-btn {
+      flex: 1; padding: 5px; border-radius: 8px; background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(255,255,255,0.08);
+      cursor: pointer; font-size: 14px; transition: 0.15s;
+    }
+    .emote-btn:hover { transform: scale(1.08); border-color: var(--accent); }
+    .chat-input-row { display: flex; gap: 8px; }
+    .chat-input-row input {
+      flex: 1; padding: 9px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-color); color: #fff; font-size: 13px; outline: none;
+    }
+    .chat-input-row button {
+      padding: 0 14px; border-radius: 10px; border: none; background: var(--accent); color: #090d16;
+      font-weight: 600; cursor: pointer;
+    }
+
+    @media (max-width: 820px) {
+      body { flex-direction: column; }
+      .top-hud { right: 16px; }
+      .landmarks-bar { max-width: calc(100% - 32px); }
+      .sidebar { width: 100%; height: 45vh; border-left: none; border-top: 1px solid var(--border-color); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 登录弹窗 -->
+  <div id="auth-overlay">
+    <div class="auth-card">
+      <h1>🌌 星海漫游 StarWander</h1>
+      <p class="sub">基于位置探索的全球多人实时互动空间</p>
+      <div class="net-badge" id="auth-net-status">正在检测全球实时网络配置...</div>
+      <div class="form-group">
+        <label>邮箱地址 (Email)</label>
+        <input type="email" id="login-email" placeholder="explorer@example.com" required />
+      </div>
+      <div class="form-group">
+        <label>登录密码</label>
+        <input type="password" id="login-pass" placeholder="输入任意密码即可登录" />
+      </div>
+      <div class="form-group">
+        <label>探索者昵称</label>
+        <input type="text" id="login-name" placeholder="给你的角色起个名字" maxlength="14" />
+      </div>
+      <div class="form-group">
+        <label>选择头像与光环颜色</label>
+        <div class="avatar-picker" id="avatar-picker"></div>
+        <div class="color-picker" id="color-picker"></div>
+      </div>
+      <button class="btn btn-primary" id="btn-email-login">🚀 邮箱登录并进入星图</button>
+      <button class="btn btn-ghost" id="btn-guest-login">⚡ 免注册游客快速降落</button>
+    </div>
+  </div>
+
+  <!-- 主地图画布 -->
+  <div id="map-container">
+    <canvas id="world"></canvas>
+
+    <div class="top-hud">
+      <div class="hud-group">
+        <div class="hud-pill">
+          <span class="status-dot" id="net-dot"></span>
+          <span id="me-badge">🧑‍🚀</span>
+          <strong id="me-name">未登录</strong>
+          <span style="color:var(--text-muted)" id="me-coords">(0, 0)</span>
+        </div>
+        <div class="hud-pill hud-btn" id="btn-locate">📡 真实定位</div>
+        <div class="hud-pill hud-btn" id="btn-random">🎲 随机降落</div>
+      </div>
+      <div class="hud-group">
+        <div class="hud-pill hud-btn" id="btn-logout">🚪 退出</div>
+      </div>
+    </div>
+
+    <div class="landmarks-bar" id="landmarks-bar"></div>
+  </div>
+
+  <!-- 右侧社交与聊天栏 -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">
+        <span>🛰️ 在线探索者 (<span id="online-count">0</span>)</span>
+        <span style="font-size:11px; color:var(--text-muted)" id="net-mode-label">本地模式</span>
+      </div>
+      <div class="player-list" id="player-list"></div>
+    </div>
+
+    <div class="chat-box">
+      <div class="chat-tabs">
+        <div class="chat-tab active" data-tab="world" id="tab-world">🌍 世界频道</div>
+        <div class="chat-tab" data-tab="private" id="tab-private">💬 面对面私聊</div>
+      </div>
+      <div class="chat-messages" id="chat-messages"></div>
+      <div class="quick-emotes">
+        <button class="emote-btn" data-emote="👋 嗨，你好呀！">👋</button>
+        <button class="emote-btn" data-emote="☕ 请你喝杯咖啡！">☕</button>
+        <button class="emote-btn" data-emote="🎉 太棒了！">🎉</button>
+        <button class="emote-btn" data-emote="🧭 一起去探索吧！">🧭</button>
+        <button class="emote-btn" data-emote="❤️ 交个朋友吧">❤️</button>
+      </div>
+      <div class="chat-input-row">
+        <input type="text" id="chat-input" placeholder="发送消息，气泡将显示在头顶..." maxlength="100" />
+        <button id="btn-send">发送</button>
+      </div>
+    </div>
+  </aside>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const SUPABASE_URL = 'https://ittbeuotqsresctvnllx.supabase.co';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml0dGJldW90cXNyZXNjdHZubGx4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwMjQyMDksImV4cCI6MjExMTYwMDIwOX0.krfchbmYpl5rXmOQl0BMG7WA0msUmMw-yn3HFElqOno';
+    const ROOM_NAME = 'starwander-global-room-v1';
+
+    const isCloudConfigured =
+      typeof window.supabase !== 'undefined' &&
+      SUPABASE_URL.startsWith('https://') &&
+      !SUPABASE_URL.includes('YOUR-PROJECT-REF') &&
+      SUPABASE_ANON_KEY.length > 20 &&
+      !SUPABASE_ANON_KEY.includes('YOUR-SUPABASE-ANON-KEY');
+
+    const AVATARS = ['🧑‍🚀', '🦊', '🐱', '🤖', '🦉', '🐼', '🦄', '👾'];
+    const COLORS = ['#38bdf8', '#34d399', '#f472b6', '#fbbf24', '#a78bfa', '#fb7185'];
+    const LANDMARKS = [
+      { name: '🗼 奥克兰天空塔', x: 350, y: 280, desc: '南半球标志性观景台' },
+      { name: '☕ 海边日落咖啡馆', x: 780, y: 240, desc: '海风与现磨咖啡香气' },
+      { name: '🏛️ 星海中央广场', x: 560, y: 500, desc: '探索者聚集地' },
+      { name: '⛺ 极光星空营地', x: 260, y: 680, desc: '篝火与夜空观测点' },
+      { name: '🏖️ Piha 黑沙滩', x: 860, y: 660, desc: '海浪与岩石海岸线' }
+    ];
+
+    const WORLD_W = 1200, WORLD_H = 900;
+    let selectedAvatar = AVATARS[0];
+    let selectedColor = COLORS[0];
+    let currentUser = null;
+    let players = {};
+    let activeChatTab = 'world';
+    let privateTargetId = null;
+    let messages = [];
+    let ripples = [];
+
+    const localChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('starwander_sync_v1') : null;
+    let sbClient = null;
+    let sbChannel = null;
+    let lastPresencePush = 0;
+
+    function updateNetBadge() {
+      const dot = document.getElementById('net-dot');
+      const modeLabel = document.getElementById('net-mode-label');
+      const authStatus = document.getElementById('auth-net-status');
+      if (isCloudConfigured) {
+        dot.classList.add('online');
+        modeLabel.textContent = '全球实时联机';
+        authStatus.textContent = '🌐 已启用 Supabase 全球实时联机通道';
+        authStatus.style.color = '#34d399';
+      } else {
+        dot.classList.remove('online');
+        modeLabel.textContent = '本地/同浏览器模式';
+        authStatus.textContent = '⚠️ 尚未填入有效 anon public Key：请替换 SUPABASE_ANON_KEY';
+        authStatus.style.color = '#fbbf24';
+      }
+    }
+
+    const avatarPicker = document.getElementById('avatar-picker');
+    AVATARS.forEach((av, idx) => {
+      const el = document.createElement('div');
+      el.className = 'avatar-opt' + (idx === 0 ? ' active' : '');
+      el.textContent = av;
+      el.onclick = () => {
+        document.querySelectorAll('.avatar-opt').forEach(n => n.classList.remove('active'));
+        el.classList.add('active');
+        selectedAvatar = av;
+      };
+      avatarPicker.appendChild(el);
+    });
+
+    const colorPicker = document.getElementById('color-picker');
+    COLORS.forEach((col, idx) => {
+      const el = document.createElement('div');
+      el.className = 'color-opt' + (idx === 0 ? ' active' : '');
+      el.style.background = col;
+      el.onclick = () => {
+        document.querySelectorAll('.color-opt').forEach(n => n.classList.remove('active'));
+        el.classList.add('active');
+        selectedColor = col;
+      };
+      colorPicker.appendChild(el);
+    });
+
+    const landmarksBar = document.getElementById('landmarks-bar');
+    LANDMARKS.forEach(lm => {
+      const chip = document.createElement('div');
+      chip.className = 'landmark-chip';
+      chip.textContent = lm.name;
+      chip.title = lm.desc;
+      chip.onclick = () => moveMeTo(lm.x + (Math.random() * 40 - 20), lm.y + (Math.random() * 40 - 20), `传送到了 ${lm.name}`);
+      landmarksBar.appendChild(chip);
+    });
+
+    function initNPCs() {
+      const npcs = [
+        { id: 'npc_luna', name: 'Luna (向导)', email: 'luna@starwander.io', avatar: '🦉', color: '#a78bfa', x: 540, y: 480, targetX: 540, targetY: 480, isNpc: true, geoLabel: '星海中央广场' },
+        { id: 'npc_leo', name: 'Leo (咖啡师)', email: 'leo@starwander.io', avatar: '🦊', color: '#fbbf24', x: 790, y: 260, targetX: 790, targetY: 260, isNpc: true, geoLabel: '海边日落咖啡馆' },
+        { id: 'npc_mira', name: 'Mira (冲浪手)', email: 'mira@starwander.io', avatar: '🐱', color: '#f472b6', x: 840, y: 640, targetX: 840, targetY: 640, isNpc: true, geoLabel: 'Piha 黑沙滩' }
+      ];
+      npcs.forEach(n => { players[n.id] = n; });
+    }
+
+    function connectRealtime() {
+      if (!isCloudConfigured || !currentUser) return;
+      if (sbChannel) {
+        sbChannel.unsubscribe();
+        sbChannel = null;
+      }
+      if (!sbClient) {
+        sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      }
+
+      sbChannel = sbClient.channel(ROOM_NAME, {
+        config: { presence: { key: currentUser.id } }
+      });
+
+      sbChannel
+        .on('presence', { event: 'sync' }, () => {
+          const state = sbChannel.presenceState();
+          const activeRemoteIds = new Set();
+
+          Object.entries(state).forEach(([userId, metas]) => {
+            if (!metas || !metas.length) return;
+            const latest = metas[metas.length - 1];
+            activeRemoteIds.add(userId);
+
+            if (userId === currentUser.id) return;
+            const existing = players[userId];
+            players[userId] = {
+              id: userId,
+              name: latest.name || '漫游者',
+              email: latest.email || '',
+              avatar: latest.avatar || '🧑‍🚀',
+              color: latest.color || '#38bdf8',
+              x: existing ? existing.x : (latest.x ?? 560),
+              y: existing ? existing.y : (latest.y ?? 500),
+              targetX: latest.targetX ?? latest.x ?? 560,
+              targetY: latest.targetY ?? latest.y ?? 500,
+              geoLabel: latest.geoLabel || '星海漫游中',
+              bubble: existing ? existing.bubble : null,
+              bubbleExpire: existing ? existing.bubbleExpire : 0,
+              isNpc: false
+            };
+          });
+
+          Object.keys(players).forEach(pid => {
+            const p = players[pid];
+            if (!p.isNpc && pid !== currentUser.id && !activeRemoteIds.has(pid)) {
+              delete players[pid];
+            }
+          });
+
+          renderPlayerList();
+        })
+        .on('broadcast', { event: 'chat' }, ({ payload }) => {
+          if (!payload || payload.fromId === currentUser?.id) return;
+          if (payload.toId && payload.toId !== currentUser?.id) return;
+
+          if (players[payload.fromId]) {
+            players[payload.fromId].bubble = payload.text;
+            players[payload.fromId].bubbleExpire = Date.now() + 6000;
+          }
+          messages.push(payload);
+          renderMessages();
+        })
+        .subscribe(async (status) => {
+          if (status === 'SUBSCRIBED') {
+            await pushPresenceState(true);
+          }
+        });
+    }
+
+    async function pushPresenceState(force = false) {
+      if (!currentUser) return;
+      if (isCloudConfigured && sbChannel) {
+        const now = Date.now();
+        if (!force && now - lastPresencePush < 120) return;
+        lastPresencePush = now;
+        try {
+          await sbChannel.track({
+            id: currentUser.id,
+            name: currentUser.name,
+            email: currentUser.email,
+            avatar: currentUser.avatar,
+            color: currentUser.color,
+            x: currentUser.x,
+            y: currentUser.y,
+            targetX: currentUser.targetX,
+            targetY: currentUser.targetY,
+            geoLabel: currentUser.geoLabel,
+            updatedAt: now
+          });
+        } catch (err) {
+          console.error('Presence sync error:', err);
+        }
+      } else if (localChannel) {
+        localChannel.postMessage({ type: 'move', user: currentUser });
+      }
+    }
+
+    function completeLogin(email, name) {
+      const id = 'user_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const startX = 560 + (Math.random() * 80 - 40);
+      const startY = 500 + (Math.random() * 80 - 40);
+
+      currentUser = {
+        id,
+        email,
+        name: name || email.split('@')[0],
+        avatar: selectedAvatar,
+        color: selectedColor,
+        x: startX,
+        y: startY,
+        targetX: startX,
+        targetY: startY,
+        geoLabel: '星海中央广场',
+        bubble: null,
+        bubbleExpire: 0,
+        isNpc: false
+      };
+
+      localStorage.setItem('starwander_last_email', email);
+      localStorage.setItem('starwander_last_name', currentUser.name);
+
+      players[id] = currentUser;
+      document.getElementById('auth-overlay').style.display = 'none';
+      document.getElementById('me-badge').textContent = currentUser.avatar;
+      document.getElementById('me-name').textContent = currentUser.name;
+
+      addSystemMessage(`欢迎 ${currentUser.name} 降落星海！点击地图任意位置移动，或点击右侧玩家前往聊天。`);
+      connectRealtime();
+      pushPresenceState(true);
+      if (!isCloudConfigured && localChannel) {
+        localChannel.postMessage({ type: 'join', user: currentUser });
+      }
+      renderPlayerList();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedEmail = localStorage.getItem('starwander_last_email');
+      const savedName = localStorage.getItem('starwander_last_name');
+      if (savedEmail) document.getElementById('login-email').value = savedEmail;
+      if (savedName) document.getElementById('login-name').value = savedName;
+      initNPCs();
+      updateNetBadge();
+      renderPlayerList();
+    });
+
+    document.getElementById('btn-email-login').onclick = () => {
+      const email = document.getElementById('login-email').value.trim();
+      const name = document.getElementById('login-name').value.trim();
+      if (!email || !email.includes('@')) {
+        alert('请输入有效的邮箱地址（例如 explorer@example.com）');
+        return;
+      }
+      completeLogin(email, name);
+    };
+
+    document.getElementById('btn-guest-login').onclick = () => {
+      const randNum = Math.floor(100 + Math.random() * 900);
+      const name = document.getElementById('login-name').value.trim() || `漫游者_${randNum}`;
+      completeLogin(`guest${randNum}@starwander.local`, name);
+    };
+
+    document.getElementById('btn-logout').onclick = async () => {
+      if (currentUser) {
+        if (isCloudConfigured && sbChannel) {
+          try { await sbChannel.untrack(); } catch (_) {}
+        } else if (localChannel) {
+          localChannel.postMessage({ type: 'leave', user: currentUser });
+        }
+        delete players[currentUser.id];
+        currentUser = null;
+      }
+      document.getElementById('auth-overlay').style.display = 'flex';
+      renderPlayerList();
+    };
+
+    document.getElementById('btn-locate').onclick = () => {
+      if (!currentUser) return;
+      if (!navigator.geolocation) {
+        addSystemMessage('当前浏览器不支持地理定位，已为你随机切换坐标。');
+        return;
+      }
+      addSystemMessage('📡 正在获取你的真实 GPS 地理坐标...');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          const mappedX = Math.round(((longitude + 180) % 360) / 360 * (WORLD_W - 200) + 100);
+          const mappedY = Math.round((90 - latitude) / 180 * (WORLD_H - 200) + 100);
+          const geoText = `GPS ${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`;
+          currentUser.geoLabel = geoText;
+          moveMeTo(mappedX, mappedY, `已同步真实位置 (${geoText})`);
+        },
+        () => {
+          addSystemMessage('⚠️ 未获得定位权限，已为你模拟定位至奥克兰天空塔附近。');
+          currentUser.geoLabel = '奥克兰天空塔 (模拟)';
+          moveMeTo(360, 290, '已定位至奥克兰天空塔');
+        },
+        { timeout: 6000 }
+      );
+    };
+
+    document.getElementById('btn-random').onclick = () => {
+      if (!currentUser) return;
+      const rx = Math.round(120 + Math.random() * (WORLD_W - 240));
+      const ry = Math.round(120 + Math.random() * (WORLD_H - 240));
+      currentUser.geoLabel = `星域 (${rx}, ${ry})`;
+      moveMeTo(rx, ry, '执行了一次随机星际跃迁');
+    };
+
+    function moveMeTo(x, y, announceText = null, instant = false) {
+      if (!currentUser) return;
+      const clampedX = Math.max(40, Math.min(WORLD_W - 40, x));
+      const clampedY = Math.max(40, Math.min(WORLD_H - 40, y));
+      currentUser.targetX = clampedX;
+      currentUser.targetY = clampedY;
+      if (instant) {
+        currentUser.x = clampedX;
+        currentUser.y = clampedY;
+      }
+      ripples.push({ x: clampedX, y: clampedY, r: 5, alpha: 1, color: currentUser.color });
+      if (announceText) addSystemMessage(announceText);
+      pushPresenceState(true);
+      renderPlayerList();
+    }
+
+    function goToPlayer(targetId) {
+      const target = players[targetId];
+      if (!target || !currentUser || target.id === currentUser.id) return;
+      const angle = Math.random() * Math.PI * 2;
+      const destX = target.x + Math.cos(angle) * 45;
+      const destY = target.y + Math.sin(angle) * 45;
+      currentUser.geoLabel = `${target.name} 身旁`;
+      moveMeTo(destX, destY, `🚀 你瞬移到了 ${target.name} 的身边，快打个招呼吧！`, true);
+
+      privateTargetId = target.id;
+      switchChatTab('private');
+    }
+
+    function switchChatTab(tab) {
+      activeChatTab = tab;
+      document.getElementById('tab-world').classList.toggle('active', tab === 'world');
+      document.getElementById('tab-private').classList.toggle('active', tab === 'private');
+      const targetName = privateTargetId && players[privateTargetId] ? players[privateTargetId].name : '未选择对象';
+      document.getElementById('tab-private').textContent = `💬 私聊: ${targetName}`;
+      renderMessages();
+    }
+
+    document.getElementById('tab-world').onclick = () => switchChatTab('world');
+    document.getElementById('tab-private').onclick = () => {
+      if (!privateTargetId) {
+        const firstOther = Object.values(players).find(p => p.id !== currentUser?.id);
+        if (firstOther) privateTargetId = firstOther.id;
+      }
+      switchChatTab('private');
+    };
+
+    async function sendChatMessage(text) {
+      if (!currentUser || !text.trim()) return;
+      const cleanText = text.trim();
+
+      currentUser.bubble = cleanText;
+      currentUser.bubbleExpire = Date.now() + 6000;
+
+      const targetObj = activeChatTab === 'private' && privateTargetId && players[privateTargetId] ? players[privateTargetId] : null;
+
+      const msgObj = {
+        id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        channel: targetObj ? 'private' : 'world',
+        fromId: currentUser.id,
+        fromName: currentUser.name,
+        fromAvatar: currentUser.avatar,
+        toId: targetObj ? targetObj.id : null,
+        toName: targetObj ? targetObj.name : null,
+        text: cleanText,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+
+      messages.push(msgObj);
+      renderMessages();
+
+      if (isCloudConfigured && sbChannel) {
+        try {
+          await sbChannel.send({
+            type: 'broadcast',
+            event: 'chat',
+            payload: msgObj
+          });
+        } catch (err) {
+          console.error('Chat broadcast error:', err);
+        }
+      } else if (localChannel) {
+        localChannel.postMessage({ type: 'chat', user: currentUser, payload: msgObj });
+      }
+
+      if (targetObj?.isNpc) {
+        triggerNpcReply(targetObj, cleanText);
+      } else if (!targetObj) {
+        Object.values(players).forEach(p => {
+          if (p.isNpc && Math.hypot(p.x - currentUser.x, p.y - currentUser.y) < 130) {
+            triggerNpcReply(p, cleanText);
+          }
+        });
+      }
+    }
+
+    function triggerNpcReply(npc, userText) {
+      setTimeout(() => {
+        if (!currentUser) return;
+        const replies = {
+          npc_luna: [
+            `欢迎来到星海广场，${currentUser.name}！你可以点击左上角「真实定位」把现实坐标映射到星图里哦。`,
+            `收到你的消息啦：“${userText}” ✨ 今天星图上的信号格外清晰！`,
+            `如果你想去海边喝杯咖啡，可以去右上角找 Leo 聊聊～`
+          ],
+          npc_leo: [
+            `嗨 ${currentUser.name}！刚煮好一批耶加雪菲，要来一杯吗？☕`,
+            `海边的风很舒服吧！看到你发来的“${userText}”，心情都变好了。`,
+            `发布到公网后，世界各地的朋友打开同一个链接就能看到你啦！`
+          ],
+          npc_mira: [
+            `Yo ${currentUser.name}！刚从黑沙滩冲浪回来，浪况超棒！🏄‍♀️`,
+            `哈哈，“${userText}”说得太对了！下次一起去探索极光营地吧！`
+          ]
+        };
+        const pool = replies[npc.id] || [`你好呀 ${currentUser.name}！`];
+        const replyText = pool[Math.floor(Math.random() * pool.length)];
+
+        npc.bubble = replyText;
+        npc.bubbleExpire = Date.now() + 6500;
+
+        messages.push({
+          id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          channel: activeChatTab,
+          fromId: npc.id,
+          fromName: npc.name,
+          fromAvatar: npc.avatar,
+          toId: currentUser.id,
+          toName: currentUser.name,
+          text: replyText,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        });
+        renderMessages();
+      }, 700);
+    }
+
+    document.getElementById('btn-send').onclick = () => {
+      const input = document.getElementById('chat-input');
+      sendChatMessage(input.value);
+      input.value = '';
+    };
+    document.getElementById('chat-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btn-send').click();
+    });
+    document.querySelectorAll('.emote-btn').forEach(btn => {
+      btn.onclick = () => sendChatMessage(btn.dataset.emote);
+    });
+
+    function addSystemMessage(text) {
+      messages.push({ id: Date.now() + '_' + Math.random().toString(36).slice(2, 6), channel: 'system', text });
+      renderMessages();
+    }
+
+    function renderMessages() {
+      const box = document.getElementById('chat-messages');
+      box.innerHTML = '';
+      const filtered = messages.filter(m => {
+        if (m.channel === 'system') return true;
+        if (activeChatTab === 'world') return m.channel === 'world';
+        return m.channel === 'private' && (
+          (m.fromId === currentUser?.id && m.toId === privateTargetId) ||
+          (m.fromId === privateTargetId && m.toId === currentUser?.id)
+        );
+      });
+
+      filtered.slice(-50).forEach(m => {
+        const div = document.createElement('div');
+        if (m.channel === 'system') {
+          div.className = 'msg sys';
+          div.textContent = m.text;
+        } else {
+          const isMine = m.fromId === currentUser?.id;
+          div.className = 'msg' + (isMine ? ' mine' : '');
+          div.innerHTML = `
+            <div class="msg-header">
+              <span>${m.fromAvatar} <strong>${escapeHtml(m.fromName)}</strong></span>
+              <span>${m.time}</span>
+            </div>
+            <div>${escapeHtml(m.text)}</div>
+          `;
+        }
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderPlayerList() {
+      const list = document.getElementById('player-list');
+      list.innerHTML = '';
+      const all = Object.values(players);
+      document.getElementById('online-count').textContent = all.length;
+
+      all.forEach(p => {
+        const isMe = p.id === currentUser?.id;
+        const dist = currentUser ? Math.round(Math.hypot(p.x - currentUser.x, p.y - currentUser.y)) : 0;
+        const item = document.createElement('div');
+        item.className = 'player-item' + (p.id === privateTargetId ? ' target-active' : '');
+        item.innerHTML = `
+          <div class="player-info">
+            <div class="player-avatar" style="background:${p.color}33; border:1px solid ${p.color}">${p.avatar}</div>
+            <div class="player-meta">
+              <div class="player-name">${escapeHtml(p.name)} ${isMe ? '(我)' : ''}</div>
+              <div class="player-loc">${escapeHtml(p.geoLabel || `(${Math.round(p.x)}, ${Math.round(p.y)})`)} ${!isMe && currentUser ? `· 距你 ${dist}m` : ''}</div>
+            </div>
+          </div>
+          ${!isMe && currentUser ? `<button class="goto-btn" data-id="${p.id}">🚀 前往聊天</button>` : ''}
+        `;
+        const btn = item.querySelector('.goto-btn');
+        if (btn) btn.onclick = () => goToPlayer(p.id);
+        list.appendChild(item);
+      });
+    }
+
+    if (localChannel) {
+      localChannel.onmessage = (e) => {
+        if (isCloudConfigured) return;
+        const { type, user, payload } = e.data;
+        if (!user || user.id === currentUser?.id) return;
+        if (type === 'leave') {
+          delete players[user.id];
+          renderPlayerList();
+          return;
+        }
+        players[user.id] = { ...players[user.id], ...user };
+        if (type === 'join') {
+          addSystemMessage(`✨ 新探索者 ${user.name} 加入了星图！`);
+          localChannel.postMessage({ type: 'sync_reply', user: currentUser });
+        } else if (type === 'chat' && payload) {
+          players[user.id].bubble = payload.text;
+          players[user.id].bubbleExpire = Date.now() + 6000;
+          messages.push(payload);
+          renderMessages();
+        }
+        renderPlayerList();
+      };
+    }
+
+    const canvas = document.getElementById('world');
+    const ctx = canvas.getContext('2d');
+    let camX = 0, camY = 0;
+    let isDragging = false, dragStartX = 0, dragStartY = 0, movedDist = 0;
+
+    function resizeCanvas() {
+      canvas.width = canvas.parentElement.clientWidth;
+      canvas.height = canvas.parentElement.clientHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      movedDist = 0;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      movedDist += Math.hypot(dx, dy);
+      camX = Math.max(-(WORLD_W - canvas.width + 100), Math.min(100, camX + dx));
+      camY = Math.max(-(WORLD_H - canvas.height + 100), Math.min(100, camY + dy));
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      if (movedDist < 6 && currentUser) {
+        const rect = canvas.getBoundingClientRect();
+        const worldX = e.clientX - rect.left - camX;
+        const worldY = e.clientY - rect.top - camY;
+
+        const clickedPlayer = Object.values(players).find(
+          p => p.id !== currentUser.id && Math.hypot(p.x - worldX, p.y - worldY) < 26
+        );
+        if (clickedPlayer) {
+          goToPlayer(clickedPlayer.id);
+        } else {
+          currentUser.geoLabel = `星图 (${Math.round(worldX)}, ${Math.round(worldY)})`;
+          moveMeTo(worldX, worldY);
+        }
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function gameLoop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(camX, camY);
+
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.07)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= WORLD_W; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); ctx.stroke();
+      }
+      for (let y = 0; y <= WORLD_H; y += 60) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
+      }
+
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
+      ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
+
+      LANDMARKS.forEach(lm => {
+        ctx.beginPath();
+        ctx.arc(lm.x, lm.y, 44, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(lm.name, lm.x, lm.y + 60);
+      });
+
+      ripples = ripples.filter(rp => rp.alpha > 0.02);
+      ripples.forEach(rp => {
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.strokeStyle = rp.color;
+        ctx.globalAlpha = rp.alpha;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        rp.r += 1.4;
+        rp.alpha *= 0.94;
+      });
+
+      const now = Date.now();
+      Object.values(players).forEach(p => {
+        p.x += (p.targetX - p.x) * 0.1;
+        p.y += (p.targetY - p.y) * 0.1;
+
+        if (p.id === currentUser?.id) {
+          document.getElementById('me-coords').textContent = `(${Math.round(p.x)}, ${Math.round(p.y)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 90, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.05)';
+          ctx.fill();
+        }
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 20, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = p.color;
+        ctx.stroke();
+
+        ctx.font = '22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.avatar, p.x, p.y + 1);
+
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(p.name, p.x, p.y + 32);
+
+        if (p.bubble && p.bubbleExpire > now) {
+          ctx.font = '12px sans-serif';
+          const textW = ctx.measureText(p.bubble).width;
+          const boxW = Math.min(220, textW + 20);
+          const boxH = 28;
+          const bx = p.x - boxW / 2;
+          const by = p.y - 58;
+
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, boxW, boxH, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#fff';
+          ctx.fillText(p.bubble.slice(0, 26), p.x, by + 14);
+        }
+      });
+
+      ctx.restore();
+      requestAnimationFrame(gameLoop);
+    }
+
+    requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
